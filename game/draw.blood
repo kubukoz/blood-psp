@@ -1,0 +1,318 @@
+/// Rendering. Blood writes the vertex buffer that the PSP's GPU reads directly: each rectangle is one
+/// `GU_SPRITES` primitive, so two `Vertex`es (opposite corners) in `GU_COLOR_8888 | GU_VERTEX_16BIT`.
+namespace hemo
+
+@repr(C)
+@derive(Copy)
+pub struct Vertex {
+    pub color: u32
+    pub x: i16
+    pub y: i16
+    pub z: i16
+    pub pad: i16
+}
+
+pub const NO_VERTEX: Vertex = Vertex { color: 0, x: 0, y: 0, z: 0, pad: 0 }
+
+// Colors are 0xAABBGGRR.
+pub const WHITE: u32 = 0xffffffff
+pub const VIRUS_LIGHT: u32 = 0xff5cf08c
+pub const BRUTE_LIGHT: u32 = 0xfff07ad0
+pub const RED_LIGHT: u32 = 0xff4a4aff
+const VIRUS_DARK: u32 = 0xff2a8a34
+const BRUTE_DARK: u32 = 0xff8a2f70
+const RED_BODY: u32 = 0xff2626d8
+const RED_DENT: u32 = 0xff1616a0
+const BLUE_BODY: u32 = 0xffc06a50
+const BLUE_DENT: u32 = 0xff8c4636
+const PLASMA: u32 = 0xff1c0a3a
+const STREAK: u32 = 0xff2c1258
+const WALL: u32 = 0xff2a1c8c
+const WALL_EDGE: u32 = 0xff5a4ad8
+const CREAM: u32 = 0xffdcf4ff
+const NUCLEUS: u32 = 0xffc88a9a
+const EYE: u32 = 0xff301020
+const ANTIBODY: u32 = 0xff60f0ff
+const DIM: u32 = 0xffa890c0
+const SHADE: u32 = 0xa0100418
+
+const PLAYER: [u32; 12] = [
+    0b000011110000
+    0b001111111100
+    0b011111111110
+    0b011111111110
+    0b111111111111
+    0b111111111111
+    0b111111111111
+    0b111111111111
+    0b011111111110
+    0b011111111110
+    0b001111111100
+    0b000011110000
+]
+
+const VIRUS_BODY: [u32; 11] = [
+    0b00000100000
+    0b01000100010
+    0b00101110100
+    0b00011111000
+    0b00111111100
+    0b11111111111
+    0b00111111100
+    0b00011111000
+    0b00101110100
+    0b01000100010
+    0b00000100000
+]
+
+const VIRUS_CORE: [u32; 11] = [
+    0b00000000000
+    0b00000000000
+    0b00000000000
+    0b00001110000
+    0b00011011000
+    0b00010001000
+    0b00011011000
+    0b00001110000
+    0b00000000000
+    0b00000000000
+    0b00000000000
+]
+
+const DISC: [u32; 10] = [
+    0b0001111000
+    0b0111111110
+    0b0111111110
+    0b1111111111
+    0b1111111111
+    0b1111111111
+    0b1111111111
+    0b0111111110
+    0b0111111110
+    0b0001111000
+]
+
+/// Adds a filled rectangle. When the buffer is full it is dropped.
+fn rect(mut out: [Vertex], mut n: u64, x: i32, y: i32, w: i32, h: i32, color: u32) {
+    if n + 2 > out.len() { return }
+    out[n] = Vertex { color, x: x.to_i16(), y: y.to_i16(), z: 0, pad: 0 }
+    out[n + 1] = Vertex { color, x: (x + w).to_i16(), y: (y + h).to_i16(), z: 0, pad: 0 }
+    n += 2
+}
+
+/// Draws a one-color bitmap centered on (`cx`, `cy`), one rectangle per horizontal run of set bits.
+fn sprite(mut out: [Vertex], mut n: u64, rows: [u32], width: i32, cx: i32, cy: i32, scale: i32, color: u32) {
+    let left: i32 = cx - width * scale / 2
+    let y: i32 = cy - rows.len().to_i32() * scale / 2
+    for row in rows {
+        let run: i32 = 0
+        for col: i32 in 0..width {
+            let bit: u32 = (width - 1 - col).to_u32()
+            if (row >> bit) & 1 == 1 {
+                run += 1
+            } else if run > 0 {
+                rect(mut out, mut n, left + (col - run) * scale, y, run * scale, scale, color)
+                run = 0
+            }
+        }
+        if run > 0 { rect(mut out, mut n, left + (width - run) * scale, y, run * scale, scale, color) }
+        y += scale
+    }
+}
+
+/// A 3x5 glyph, top row first.
+pub fn glyph(c: u8) -> u32 {
+    match c {
+        '0' => 0b111_101_101_101_111
+        '1' => 0b010_110_010_010_111
+        '2' => 0b111_001_111_100_111
+        '3' => 0b111_001_111_001_111
+        '4' => 0b101_101_111_001_001
+        '5' => 0b111_100_111_001_111
+        '6' => 0b111_100_111_101_111
+        '7' => 0b111_001_001_010_010
+        '8' => 0b111_101_111_101_111
+        '9' => 0b111_101_111_001_111
+        'A' => 0b010_101_111_101_101
+        'B' => 0b110_101_110_101_110
+        'C' => 0b011_100_100_100_011
+        'D' => 0b110_101_101_101_110
+        'E' => 0b111_100_110_100_111
+        'F' => 0b111_100_110_100_100
+        'G' => 0b011_100_101_101_011
+        'H' => 0b101_101_111_101_101
+        'I' => 0b111_010_010_010_111
+        'J' => 0b001_001_001_101_010
+        'K' => 0b101_101_110_101_101
+        'L' => 0b100_100_100_100_111
+        'M' => 0b101_111_111_101_101
+        'N' => 0b110_101_101_101_101
+        'O' => 0b010_101_101_101_010
+        'P' => 0b110_101_110_100_100
+        'Q' => 0b010_101_101_110_011
+        'R' => 0b110_101_110_101_101
+        'S' => 0b011_100_010_001_110
+        'T' => 0b111_010_010_010_010
+        'U' => 0b101_101_101_101_111
+        'V' => 0b101_101_101_101_010
+        'W' => 0b101_101_111_111_101
+        'X' => 0b101_101_010_101_101
+        'Y' => 0b101_101_010_010_010
+        'Z' => 0b111_001_010_100_111
+        ':' => 0b000_010_000_010_000
+        '-' => 0b000_000_111_000_000
+        _ => 0
+    }
+}
+
+fn letter(mut out: [Vertex], mut n: u64, c: u8, x: i32, y: i32, scale: i32, color: u32) {
+    let bits: u32 = glyph(c)
+    let rows: [u32; 5] = [(bits >> 12) & 7, (bits >> 9) & 7, (bits >> 6) & 7, (bits >> 3) & 7, bits & 7]
+    sprite(mut out, mut n, rows, 3, x + 3 * scale / 2, y + 5 * scale / 2, scale, color)
+}
+
+fn text(mut out: [Vertex], mut n: u64, s: [u8], x: i32, y: i32, scale: i32, color: u32) {
+    let at: i32 = x
+    for c in s {
+        letter(mut out, mut n, c, at, y, scale, color)
+        at += 4 * scale
+    }
+}
+
+fn centered(mut out: [Vertex], mut n: u64, s: [u8], y: i32, scale: i32, color: u32) {
+    let w: i32 = (s.len().to_i32() * 4 - 1) * scale
+    text(mut out, mut n, s, (SCREEN_W - w) / 2, y, scale, color)
+}
+
+/// Five digits, zero-padded.
+fn number(mut out: [Vertex], mut n: u64, value: i32, x: i32, y: i32, scale: i32, color: u32) {
+    let rest: i32 = std.num.clamp(value, 0, 99999)
+    for i: i32 in 0..5 {
+        letter(mut out, mut n, (rest % 10).to_u8() + '0', x + (4 - i) * 4 * scale, y, scale, color)
+        rest /= 10
+    }
+}
+
+/// Fills `out` for this frame and returns how many vertices to draw.
+pub fn Game.draw(g: Game, mut out: [Vertex]) -> u32 {
+    let n: u64 = 0
+    g.draw_vessel(mut out, mut n)
+    match g.mode {
+        .Title => g.draw_title(mut out, mut n)
+        .Playing => {
+            g.draw_world(mut out, mut n)
+            g.draw_hud(mut out, mut n)
+        }
+        .Paused => {
+            g.draw_world(mut out, mut n)
+            g.draw_hud(mut out, mut n)
+            rect(mut out, mut n, 0, 108, SCREEN_W, 56, SHADE)
+            centered(mut out, mut n, b"PAUSED", 124, 5, WHITE)
+        }
+        .Over => {
+            g.draw_world(mut out, mut n)
+            rect(mut out, mut n, 0, 70, SCREEN_W, 134, SHADE)
+            centered(mut out, mut n, b"INFECTED", 84, 8, VIRUS_LIGHT)
+            text(mut out, mut n, b"SCORE", 158, 140, 3, DIM)
+            number(mut out, mut n, g.score, 242, 140, 3, WHITE)
+            text(mut out, mut n, b"BEST", 158, 160, 3, DIM)
+            number(mut out, mut n, g.best, 242, 160, 3, WHITE)
+            centered(mut out, mut n, b"PRESS START", 184, 2, ANTIBODY)
+        }
+    }
+    n.to_u32()
+}
+
+fn Game.draw_vessel(g: Game, mut out: [Vertex], mut n: u64) {
+    rect(mut out, mut n, 0, 0, SCREEN_W, SCREEN_H, PLASMA)
+    for i: u32 in 0..18 {
+        // Nearer streaks are longer and faster.
+        let depth: u32 = i % 3 + 1
+        let x: i32 = 520 - ((g.tick.wrapping_mul(depth) + i * 97) % 560).to_i32()
+        rect(mut out, mut n, x, 44 + (i * 61 % 184).to_i32(), 10 * depth.to_i32(), 1, STREAK)
+    }
+    for i: u32 in 0..81 {
+        // Whole 6-pixel columns that slide with the scroll, so the wall doesn't shimmer.
+        let column: u32 = (g.tick / 6 + i) * 6
+        let x: i32 = (i * 6).to_i32() - (g.tick % 6).to_i32()
+        let h: i32 = wall(column)
+        rect(mut out, mut n, x, 0, 6, h, WALL)
+        rect(mut out, mut n, x, h, 6, 3, WALL_EDGE)
+        rect(mut out, mut n, x, SCREEN_H - h, 6, h, WALL)
+        rect(mut out, mut n, x, SCREEN_H - h - 3, 6, 3, WALL_EDGE)
+    }
+}
+
+fn draw_player(mut out: [Vertex], mut n: u64, x: i32, y: i32, scale: i32) {
+    sprite(mut out, mut n, PLAYER, 12, x, y, scale, CREAM)
+    rect(mut out, mut n, x - 4 * scale, y - scale, 4 * scale, 4 * scale, NUCLEUS)
+    rect(mut out, mut n, x + scale, y - 3 * scale, scale, 2 * scale, EYE)
+    rect(mut out, mut n, x + 3 * scale, y - 3 * scale, scale, 2 * scale, EYE)
+}
+
+fn draw_cell(mut out: [Vertex], mut n: u64, kind: Kind, x: i32, y: i32) {
+    match kind {
+        .Empty => {}
+        .Virus => {
+            sprite(mut out, mut n, VIRUS_BODY, 11, x, y, 2, VIRUS_DARK)
+            sprite(mut out, mut n, VIRUS_CORE, 11, x, y, 2, VIRUS_LIGHT)
+        }
+        .Brute => {
+            sprite(mut out, mut n, VIRUS_BODY, 11, x, y, 4, BRUTE_DARK)
+            sprite(mut out, mut n, VIRUS_CORE, 11, x, y, 4, BRUTE_LIGHT)
+        }
+        .Red => {
+            sprite(mut out, mut n, DISC, 10, x, y, 2, RED_BODY)
+            sprite(mut out, mut n, DISC, 10, x, y, 1, RED_DENT)
+        }
+        .Blue => {
+            sprite(mut out, mut n, DISC, 10, x, y, 2, BLUE_BODY)
+            sprite(mut out, mut n, DISC, 10, x, y, 1, BLUE_DENT)
+        }
+    }
+}
+
+fn Game.draw_world(g: Game, mut out: [Vertex], mut n: u64) {
+    for c in g.cells { draw_cell(mut out, mut n, c.kind, c.x / 16, c.y / 16) }
+    for s in g.shots {
+        if s.live != 0 {
+            // A Y-shaped antibody.
+            let x: i32 = s.x / 16
+            let y: i32 = s.y / 16
+            rect(mut out, mut n, x - 6, y - 1, 8, 2, ANTIBODY)
+            rect(mut out, mut n, x + 2, y - 3, 3, 2, ANTIBODY)
+            rect(mut out, mut n, x + 2, y + 1, 3, 2, ANTIBODY)
+        }
+    }
+    for p in g.sparks {
+        if p.life > 0 {
+            let size: i32 = 1 + p.life / 10
+            rect(mut out, mut n, p.x / 16, p.y / 16, size, size, p.color)
+        }
+    }
+    // Blink while invincible.
+    if g.mode != .Over && g.invincible / 4 % 2 == 0 { draw_player(mut out, mut n, g.x / 16, g.y / 16, 2) }
+}
+
+fn Game.draw_hud(g: Game, mut out: [Vertex], mut n: u64) {
+    for i: i32 in 0..MAX_HP {
+        rect(mut out, mut n, 8 + i * 14, 6, 11, 9, if i < g.hp { CREAM } else { SHADE })
+    }
+    text(mut out, mut n, b"O2", 90, 6, 2, DIM)
+    rect(mut out, mut n, 110, 6, O2_PER_HP * 8, 9, SHADE)
+    rect(mut out, mut n, 110, 6, g.o2 * 8, 9, RED_LIGHT)
+    number(mut out, mut n, g.score, 412, 5, 3, WHITE)
+}
+
+fn Game.draw_title(g: Game, mut out: [Vertex], mut n: u64) {
+    centered(mut out, mut n, b"HEMO", 52, 14, RED_LIGHT)
+    let bob: i32 = wave(g.tick) / 3
+    draw_player(mut out, mut n, 110, 158 + bob, 3)
+    draw_cell(mut out, mut n, .Virus, 220, 158 - bob)
+    draw_cell(mut out, mut n, .Brute, 290, 158 + bob)
+    draw_cell(mut out, mut n, .Red, 360, 158 - bob)
+    text(mut out, mut n, b"YOU", 101, 190, 2, DIM)
+    text(mut out, mut n, b"SHOOT", 236, 190, 2, DIM)
+    text(mut out, mut n, b"TOUCH", 341, 190, 2, DIM)
+    if g.tick / 30 % 2 == 0 { centered(mut out, mut n, b"PRESS START", 212, 3, WHITE) }
+}

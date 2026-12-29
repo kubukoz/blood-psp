@@ -1,0 +1,111 @@
+namespace hemo
+
+fn playing() -> Game {
+    let g: Game = Game.new(7)
+    g.step(BTN_START, 0, 0)
+    // Keep random spawns out of the way.
+    g.spawn_in = 100000
+    g
+}
+
+fn cell_at(kind: Kind, x: i32, y: i32) -> Cell {
+    Cell { kind, x: x * 16, y: y * 16, base_y: y * 16, speed: 0, phase: 0, hp: 1 }
+}
+
+test "start leaves the title screen" {
+    let g: Game = Game.new(7)
+    g.step(0, 0, 0)
+    assert g.mode == .Title
+    g.step(BTN_START, 0, 0)
+    assert g.mode == .Playing
+}
+
+test "holding start pauses only once" {
+    let g: Game = playing()
+    g.step(BTN_START, 0, 0)
+    assert g.mode == .Playing
+    g.step(0, 0, 0)
+    g.step(BTN_START, 0, 0)
+    assert g.mode == .Paused
+    g.step(BTN_START, 0, 0)
+    assert g.mode == .Paused
+}
+
+test "shooting a virus scores" {
+    let g: Game = playing()
+    g.cells[0] = cell_at(.Virus, 120, 136)
+    for _ in 0..20 { g.step(BTN_CROSS, 0, 0) }
+    assert g.cells[0].kind == .Empty
+    assert g.score == 10
+    assert g.kills == 1
+}
+
+test "shooting a red cell costs points but never goes negative" {
+    let g: Game = playing()
+    g.score = 20
+    g.cells[0] = cell_at(.Red, 120, 136)
+    for _ in 0..20 { g.step(BTN_CROSS, 0, 0) }
+    assert g.cells[0].kind == .Empty
+    assert g.score == 0
+}
+
+test "touching red cells gives oxygen, then health" {
+    let g: Game = playing()
+    g.hp = 2
+    g.o2 = O2_PER_HP - 1
+    g.cells[0] = cell_at(.Red, 60, 136)
+    g.step(0, 0, 0)
+    assert g.cells[0].kind == .Blue
+    assert g.hp == 3
+    assert g.o2 == 0
+}
+
+test "a virus hurts once, then you are invincible" {
+    let g: Game = playing()
+    g.cells[0] = cell_at(.Virus, 60, 136)
+    g.cells[1] = cell_at(.Virus, 60, 136)
+    g.step(0, 0, 0)
+    assert g.hp == MAX_HP - 1
+    assert g.cells[1].kind == .Virus
+}
+
+test "an escaped virus infects the body and the last one ends the game" {
+    let g: Game = playing()
+    g.hp = 1
+    g.score = 70
+    g.cells[0] = cell_at(.Virus, -30, 136)
+    g.step(0, 0, 0)
+    assert g.mode == .Over
+    assert g.best == 70
+    g.step(BTN_START, 0, 0)
+    assert g.mode == .Playing
+    assert g.best == 70
+    assert g.score == 0
+}
+
+test "the player stays inside the vessel" {
+    let g: Game = playing()
+    for _ in 0..300 { g.step(BTN_UP | BTN_LEFT, 0, 0) }
+    assert g.x == 12 * 16
+    assert g.y >= 20 * 16
+    for _ in 0..300 { g.step(0, 127, 127) }
+    assert g.x == (SCREEN_W - 12) * 16
+    assert g.y <= (SCREEN_H - 20) * 16
+}
+
+test "a long random game never traps and fits the vertex buffer" {
+    let g: Game = Game.new(12345)
+    let out: Vec<Vertex> = Vec.with_capacity<Vertex>(8192)
+    for _ in 0..8192 { out.push(NO_VERTEX) }
+    let input: Game = Game.new(99)
+    let most: u32 = 0
+    for i in 0..20000 {
+        let buttons: u32 = input.random(65536).to_u32()
+        // START would pause; only press it to leave the menus.
+        if g.mode == .Playing { buttons = buttons & ~BTN_START }
+        most = std.num.max(most, frame(mut g, buttons, input.random(256) - 128, input.random(256) - 128, mut out))
+        if i % 2000 == 0 { g.hp = MAX_HP }
+    }
+    assert most > 600
+    assert most < 8192
+}

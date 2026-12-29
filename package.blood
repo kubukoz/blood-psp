@@ -1,0 +1,8 @@
+/// Hemo: a PSP shooter. Pure game logic with no capabilities; `psp/main.c` is its host.
+Package {
+    name: "hemo"
+    version: "0.1.0"
+    entry: "hemo.main"
+    caps: []
+    ffi: Ffi { symbols: ["hemo_*"] }
+}

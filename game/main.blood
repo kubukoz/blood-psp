@@ -1,0 +1,15 @@
+/// What the PSP host calls. `blood build --emit-header` turns these into `hemo.h`.
+namespace hemo
+
+@export("hemo_init")
+pub fn init(mut g: Game, seed: u32) { g = Game.new(seed) }
+
+/// Advances one frame, fills `out` and returns how many vertices to draw.
+@export("hemo_frame")
+pub fn frame(mut g: Game, buttons: u32, stick_x: i32, stick_y: i32, mut out: [Vertex]) -> u32 {
+    g.step(buttons, stick_x, stick_y)
+    g.draw(mut out)
+}
+
+/// `blood build` needs an entry point; the PSP never runs it.
+pub fn main() -> u8 { 0 }

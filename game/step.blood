@@ -1,0 +1,272 @@
+/// Game rules: one call to `Game.step` per frame.
+namespace hemo
+
+// The PSP's own button bits (`PSP_CTRL_*`).
+pub const BTN_START: u32 = 0x0008
+pub const BTN_UP: u32 = 0x0010
+pub const BTN_RIGHT: u32 = 0x0020
+pub const BTN_DOWN: u32 = 0x0040
+pub const BTN_LEFT: u32 = 0x0080
+pub const BTN_CROSS: u32 = 0x4000
+
+pub const SFX_SHOOT: u32 = 1
+pub const SFX_KILL: u32 = 2
+pub const SFX_HURT: u32 = 4
+pub const SFX_OOPS: u32 = 8
+pub const SFX_OXYGEN: u32 = 16
+
+const PLAYER_SPEED: i32 = 40
+const SHOT_SPEED: i32 = 112
+const STICK_DEAD_ZONE: i32 = 32
+
+/// xorshift32.
+pub fn Game.random(mut g: Game, below: u32) -> i32 {
+    let x: u32 = g.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    g.rng = x
+    (x % below).to_i32()
+}
+
+/// A cheap sine: period 64, range -16..=16.
+pub fn wave(t: u32) -> i32 {
+    let a: i32 = (t & 31).to_i32()
+    let v: i32 = a * (32 - a) / 16
+    if t & 32 == 0 { v } else { -v }
+}
+
+/// How far the vessel wall reaches into the screen, in pixels, at scrolled column `x`.
+pub fn wall(x: u32) -> i32 { 28 + wave(x / 8) / 2 + wave(x / 5 + 20) / 4 }
+
+pub fn Game.step(mut g: Game, buttons: u32, stick_x: i32, stick_y: i32) {
+    let pressed: u32 = buttons & ~g.held
+    g.held = buttons
+    g.sfx = 0
+    match g.mode {
+        .Title => {
+            g.tick = g.tick.wrapping_add(1)
+            if pressed & (BTN_START | BTN_CROSS) != 0 { g.start() }
+        }
+        .Over => {
+            g.tick = g.tick.wrapping_add(1)
+            g.move_sparks()
+            if pressed & BTN_START != 0 { g.start() }
+        }
+        .Paused => {
+            if pressed & BTN_START != 0 { g.mode = .Playing }
+        }
+        .Playing => {
+            if pressed & BTN_START != 0 {
+                g.mode = .Paused
+                return
+            }
+            g.tick = g.tick.wrapping_add(1)
+            g.move_player(buttons, stick_x, stick_y)
+            g.shoot(buttons)
+            g.spawn()
+            g.move_shots()
+            g.move_cells()
+            g.move_sparks()
+            if g.hp <= 0 {
+                g.mode = .Over
+                g.best = std.num.max(g.best, g.score)
+            }
+        }
+    }
+}
+
+/// Starts a run. The time spent on the title screen seeds it.
+fn Game.start(mut g: Game) {
+    let best: i32 = g.best
+    let tick: u32 = g.tick
+    let held: u32 = g.held
+    g = Game { mode: .Playing, best, tick, held, ..Game.new(g.rng ^ tick) }
+}
+
+fn Game.move_player(mut g: Game, buttons: u32, stick_x: i32, stick_y: i32) {
+    let dx: i32 = axis(buttons, BTN_LEFT, BTN_RIGHT, stick_x)
+    let dy: i32 = axis(buttons, BTN_UP, BTN_DOWN, stick_y)
+    g.x = std.num.clamp(g.x + dx, 12 * 16, (SCREEN_W - 12) * 16)
+    let edge: i32 = wall((g.x / 16).to_u32() + g.tick) + 10
+    g.y = std.num.clamp(g.y + dy, edge * 16, (SCREEN_H - edge) * 16)
+    if g.invincible > 0 { g.invincible -= 1 }
+}
+
+fn axis(buttons: u32, minus: u32, plus: u32, stick: i32) -> i32 {
+    if buttons & minus != 0 { return -PLAYER_SPEED }
+    if buttons & plus != 0 { return PLAYER_SPEED }
+    if stick > -STICK_DEAD_ZONE && stick < STICK_DEAD_ZONE { return 0 }
+    stick * PLAYER_SPEED / 127
+}
+
+fn Game.shoot(mut g: Game, buttons: u32) {
+    if g.cooldown > 0 { g.cooldown -= 1 }
+    if buttons & BTN_CROSS == 0 || g.cooldown > 0 { return }
+    for i in 0..g.shots.len() {
+        if g.shots[i].live == 0 {
+            g.shots[i] = Shot { live: 1, x: g.x + 12 * 16, y: g.y }
+            g.cooldown = 9
+            g.sfx |= SFX_SHOOT
+            return
+        }
+    }
+}
+
+fn Game.spawn(mut g: Game) {
+    g.spawn_in -= 1
+    if g.spawn_in > 0 { return }
+    g.spawn_in = std.num.max(14, 48 - g.kills / 2) + g.random(16)
+    let roll: i32 = g.random(10)
+    let kind: Kind = if roll < 3 { .Red } else if roll == 9 && g.kills >= 10 { .Brute } else { .Virus }
+    let y: i32 = (64 + g.random(144)) * 16
+    let speed: i32 = 18 + g.random(14) + std.num.min(g.kills / 4, 20)
+    let phase: u32 = g.random(64).to_u32()
+    for i in 0..g.cells.len() {
+        if g.cells[i].kind == .Empty {
+            g.cells[i] = Cell {
+                kind
+                x: (SCREEN_W + 16) * 16
+                y
+                base_y: y
+                speed: if kind == .Brute { speed / 2 } else { speed }
+                phase
+                hp: if kind == .Brute { 5 } else { 1 }
+            }
+            return
+        }
+    }
+}
+
+fn Game.move_shots(mut g: Game) {
+    for i in 0..g.shots.len() {
+        if g.shots[i].live != 0 {
+            g.shots[i].x += SHOT_SPEED
+            if g.shots[i].x > (SCREEN_W + 8) * 16 { g.shots[i].live = 0 }
+        }
+    }
+}
+
+pub fn radius(kind: Kind) -> i32 {
+    match kind {
+        .Empty => 0
+        .Virus => 11
+        .Brute => 21
+        .Red | .Blue => 12
+    }
+}
+
+/// Whether two points are less than `r` pixels apart.
+fn near(ax: i32, ay: i32, bx: i32, by: i32, r: i32) -> bool {
+    let dx: i32 = (ax - bx) / 16
+    let dy: i32 = (ay - by) / 16
+    dx * dx + dy * dy < r * r
+}
+
+fn Game.move_cells(mut g: Game) {
+    for i in 0..g.cells.len() {
+        let c: Cell = g.cells[i]
+        if c.kind == .Empty { continue }
+        c.phase = c.phase.wrapping_add(1)
+        c.x -= c.speed
+        c.y = c.base_y + wave(c.phase / 2) * 14
+        g.cells[i] = c
+        if c.x < -24 * 16 {
+            g.cells[i].kind = .Empty
+            // An escaped virus infects the body; a red cell that gets through is a delivery.
+            if c.kind == .Virus || c.kind == .Brute { g.hurt() } else { g.score += 5 }
+            continue
+        }
+        g.hit_by_shots(i)
+        if g.cells[i].kind != .Empty { g.touch_player(i) }
+    }
+}
+
+fn Game.hit_by_shots(mut g: Game, i: u64) {
+    for s in 0..g.shots.len() {
+        let c: Cell = g.cells[i]
+        let shot: Shot = g.shots[s]
+        if shot.live == 0 || !near(shot.x, shot.y, c.x, c.y, radius(c.kind) + 3) { continue }
+        g.shots[s].live = 0
+        g.cells[i].hp -= 1
+        if c.hp > 1 {
+            g.burst(shot.x, shot.y, 3, VIRUS_LIGHT)
+            continue
+        }
+        g.cells[i].kind = .Empty
+        match c.kind {
+            .Virus => {
+                g.kills += 1
+                g.score += 10
+                g.sfx |= SFX_KILL
+                g.burst(c.x, c.y, 10, VIRUS_LIGHT)
+            }
+            .Brute => {
+                g.kills += 1
+                g.score += 50
+                g.sfx |= SFX_KILL
+                g.burst(c.x, c.y, 24, BRUTE_LIGHT)
+            }
+            _ => {
+                g.score = std.num.max(0, g.score - 50)
+                g.sfx |= SFX_OOPS
+                g.burst(c.x, c.y, 12, RED_LIGHT)
+            }
+        }
+        return
+    }
+}
+
+fn Game.touch_player(mut g: Game, i: u64) {
+    let c: Cell = g.cells[i]
+    if !near(g.x, g.y, c.x, c.y, radius(c.kind) + 9) { return }
+    match c.kind {
+        .Red => {
+            // Take its oxygen; it leaves blue.
+            g.cells[i].kind = .Blue
+            g.sfx |= SFX_OXYGEN
+            g.score += 15
+            g.o2 += 1
+            if g.o2 >= O2_PER_HP {
+                g.o2 = 0
+                g.hp = std.num.min(MAX_HP, g.hp + 1)
+            }
+        }
+        .Virus | .Brute => {
+            if g.invincible == 0 {
+                if c.kind == .Virus { g.cells[i].kind = .Empty }
+                g.hurt()
+                g.invincible = 90
+                g.burst(g.x, g.y, 16, WHITE)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn Game.hurt(mut g: Game) {
+    g.hp -= 1
+    g.sfx |= SFX_HURT
+}
+
+fn Game.burst(mut g: Game, x: i32, y: i32, count: u32, color: u32) {
+    let left: u32 = count
+    for i in 0..g.sparks.len() {
+        if left == 0 { return }
+        if g.sparks[i].life > 0 { continue }
+        let vx: i32 = g.random(97) - 48
+        let vy: i32 = g.random(97) - 48
+        g.sparks[i] = Spark { life: 14 + g.random(18), x, y, vx, vy, color }
+        left -= 1
+    }
+}
+
+fn Game.move_sparks(mut g: Game) {
+    for i in 0..g.sparks.len() {
+        if g.sparks[i].life > 0 {
+            g.sparks[i].life -= 1
+            g.sparks[i].x += g.sparks[i].vx
+            g.sparks[i].y += g.sparks[i].vy
+        }
+    }
+}
