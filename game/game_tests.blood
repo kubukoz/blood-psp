@@ -98,14 +98,53 @@ test "a long random game never traps and fits the vertex buffer" {
     let out: Vec<Vertex> = Vec.with_capacity<Vertex>(8192)
     for _ in 0..8192 { out.push(NO_VERTEX) }
     let input: Game = Game.new(99)
-    let most: u32 = 0
+    let list: [u32; 64] = [0; 64]
+    let samples: [i16; 64] = [0; 64]
     for i in 0..20000 {
         let buttons: u32 = input.random(65536).to_u32()
         // START would pause; only press it to leave the menus.
         if g.mode == .Playing { buttons = buttons & ~BTN_START }
-        most = std.num.max(most, frame(mut g, buttons, input.random(256) - 128, input.random(256) - 128, mut out))
+        frame(mut g, buttons, input.random(256).to_u32(), input.random(256).to_u32(), 0x08900000, mut out, mut list)
+        audio(mut g, mut samples)
+        // The draw command holds the vertex count.
+        let count: u32 = list[32] & 0xffff
+        assert count > 600 && count < 8192
         if i % 2000 == 0 { g.hp = MAX_HP }
     }
-    assert most > 600
-    assert most < 8192
+}
+
+test "each frame draws to the other half of video memory" {
+    let g: Game = Game.new(7)
+    let out: [Vertex; 4] = [NO_VERTEX; 4]
+    let list: [u32; 64] = [0; 64]
+    frame(mut g, 0, 128, 128, 0x08901234, mut out, mut list)
+    assert g.screen == FRAME_BYTES
+    assert list[27] == 0x9c088000
+    assert list[30] == 0x10080000
+    assert list[31] == 0x01901234
+    assert list[32] == 0x04060004
+    assert list[34] == 0x0c000000
+    frame(mut g, 0, 128, 128, 0x08901234, mut out, mut list)
+    assert g.screen == 0
+}
+
+test "a sound plays, then stops" {
+    let v: Voice = SILENCE
+    let out: [i16; 512] = [1; 512]
+    v.fill(mut out)
+    assert out[0] == 0 && out[511] == 0
+    v.cue(SFX_KILL | SFX_HURT)
+    assert v.hz == 300
+    v.fill(mut out)
+    assert out[0] == -7000 && out[100] == 7000
+    for _ in 0..24 { v.fill(mut out) }
+    assert v.left == 0
+    assert out[0] == 0 && out[511] == 0
+}
+
+test "shooting doesn't cut off other sounds" {
+    let v: Voice = SILENCE
+    v.cue(SFX_HURT)
+    v.cue(SFX_SHOOT)
+    assert v.hz == 300
 }

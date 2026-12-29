@@ -81,7 +81,9 @@ fn Game.start(mut g: Game) {
     let best: i32 = g.best
     let tick: u32 = g.tick
     let held: u32 = g.held
-    g = Game { mode: .Playing, best, tick, held, ..Game.new(g.rng ^ tick) }
+    let voice: Voice = g.voice
+    let screen: u32 = g.screen
+    g = Game { mode: .Playing, best, tick, held, voice, screen, ..Game.new(g.rng ^ tick) }
 }
 
 fn Game.move_player(mut g: Game, buttons: u32, stick_x: i32, stick_y: i32) {

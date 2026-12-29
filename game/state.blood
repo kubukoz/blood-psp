@@ -54,6 +54,9 @@ pub struct Game {
     pub held: u32
     /// Sounds to play this frame: a set of `SFX_*` bits.
     pub sfx: u32
+    pub voice: Voice
+    /// Where in video memory the latest frame is drawn.
+    pub screen: u32
     pub score: i32
     pub best: i32
     pub kills: i32
@@ -80,6 +83,8 @@ pub fn Game.new(seed: u32) -> Game {
         tick: 0
         held: 0
         sfx: 0
+        voice: SILENCE
+        screen: 0
         score: 0
         best: 0
         kills: 0

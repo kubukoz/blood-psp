@@ -16,6 +16,5 @@ To play on a PSP with custom firmware, copy `result/PSP` to the root of its memo
 
 Blood can't target the PSP's MIPS CPU, so: Blood → `wasm32` → C (`wasm2c`) → `psp-gcc` → `EBOOT.PBP`.
 
-- `game/`: all rules and rendering, in Blood. It writes GPU vertices straight into shared memory.
-- `psp/main.c`: input, GPU, sound and exit handling.
-- `make SELFTEST=1 BUILD=build-selftest`: plays scripted input, dumps frames as raw RGBA and quits. Run it with `ppsspp --graphics=software`, or the dumps are black.
+- `game/`: the whole game in Blood: rules, rendering, sound synthesis, and the GPU's command list.
+- `psp/main.c`: only what needs the PSP's own API. It reads the controller, starts the GPU on what Blood wrote, plays the samples Blood made, and handles HOME and crashes.

@@ -1,6 +1,4 @@
 # Blood -> WebAssembly -> C -> MIPS -> EBOOT.PBP. Run inside `nix develop`, or use `nix build`.
-#   make            build/EBOOT.PBP
-#   make SELFTEST=1 BUILD=build-selftest
 BUILD ?= build
 GEN := $(BUILD)/gen
 CC := psp-gcc
@@ -11,11 +9,8 @@ WASM2C_INCLUDE ?= $(dir $(shell command -v wasm2c))../include
 CFLAGS := -O2 -G0 -Wall -std=gnu11 -DNDEBUG -D_PSP_FW_VERSION=600 \
 	-DWASM_RT_USE_MMAP=0 -DWASM_RT_TRAP_HANDLER=hemo_trap \
 	-Ipsp/include -I$(GEN) -I$(WASM2C_RT) -I$(WASM2C_INCLUDE) -I$(PSPSDK)/include
-ifdef SELFTEST
-CFLAGS += -DSELFTEST
-endif
 LDFLAGS := -specs=$(PSPSDK)/lib/prxspecs -Wl,-q,-T$(PSPSDK)/lib/linkfile.prx -Wl,-zmax-page-size=128
-LIBS := -L$(PSPSDK)/lib -lpspgu -lpspdebug -lpspdisplay -lpspge -lpspctrl -lpspaudio -lm
+LIBS := -L$(PSPSDK)/lib -lpspdebug -lpspdisplay -lpspge -lpspctrl -lpspaudio -lm
 
 OBJS := $(addprefix $(BUILD)/,main.o hemo_wasm.o wasm-rt-impl.o wasm-rt-mem-impl.o)
 
@@ -50,4 +45,4 @@ $(BUILD)/EBOOT.PBP: $(BUILD)/hemo.prx
 	pack-pbp $@ $(BUILD)/PARAM.SFO NULL NULL NULL NULL NULL $< NULL
 
 clean:
-	rm -rf build build-selftest
+	rm -rf $(BUILD)

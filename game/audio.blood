@@ -1,0 +1,55 @@
+/// Sound: one square-wave voice whose pitch sweeps. The host plays the blocks that this fills.
+namespace hemo
+
+/// 2^32 / 44100: how far one Hz moves the phase per sample.
+const PHASE_PER_HZ: u32 = 97391
+const MIN_HZ: i32 = 60
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct Voice {
+    pub hz: i32
+    /// Change of pitch per block.
+    pub sweep: i32
+    /// How many blocks are left to play.
+    pub left: i32
+    pub volume: i32
+    pub phase: u32
+}
+
+pub const SILENCE: Voice = Voice { hz: 0, sweep: 0, left: 0, volume: 0, phase: 0 }
+
+/// Starts the most important of this frame's sounds, if there are any.
+pub fn Voice.cue(mut v: Voice, sfx: u32) {
+    let phase: u32 = v.phase
+    if sfx & SFX_HURT != 0 {
+        v = Voice { hz: 300, sweep: -10, left: 24, volume: 7000, phase }
+    } else if sfx & SFX_OOPS != 0 {
+        v = Voice { hz: 180, sweep: -4, left: 18, volume: 7000, phase }
+    } else if sfx & SFX_OXYGEN != 0 {
+        v = Voice { hz: 600, sweep: 70, left: 9, volume: 4500, phase }
+    } else if sfx & SFX_KILL != 0 {
+        v = Voice { hz: 500, sweep: -35, left: 10, volume: 5500, phase }
+    } else if sfx & SFX_SHOOT != 0 && v.left == 0 {
+        v = Voice { hz: 1300, sweep: -140, left: 5, volume: 2500, phase }
+    }
+}
+
+/// Fills one block of 44.1 kHz mono samples.
+pub fn Voice.fill(mut v: Voice, mut out: [i16]) {
+    let volume: i32 = if v.left > 0 { v.volume } else { 0 }
+    let high: i16 = volume.to_i16()
+    let low: i16 = (-volume).to_i16()
+    let step: u32 = v.hz.to_u32() * PHASE_PER_HZ
+    let phase: u32 = v.phase
+    for i in 0..out.len() {
+        phase = phase.wrapping_add(step)
+        out[i] = if phase >> 31 == 1 { high } else { low }
+    }
+    v.phase = phase
+    if v.left > 0 {
+        v.left -= 1
+        v.volume -= v.volume / 10
+        v.hz = std.num.max(MIN_HZ, v.hz + v.sweep)
+    }
+}

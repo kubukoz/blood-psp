@@ -4,12 +4,20 @@ namespace hemo
 @export("hemo_init")
 pub fn init(mut g: Game, seed: u32) { g = Game.new(seed) }
 
-/// Advances one frame, fills `out` and returns how many vertices to draw.
+/// Plays one frame. `buttons`, `stick_x` and `stick_y` are the controller's raw values. Fills `vertices`,
+/// which the GPU sees at `vertices_address`, and the display `list` that draws them to `g.screen`.
 @export("hemo_frame")
-pub fn frame(mut g: Game, buttons: u32, stick_x: i32, stick_y: i32, mut out: [Vertex]) -> u32 {
-    g.step(buttons, stick_x, stick_y)
-    g.draw(mut out)
+pub fn frame(mut g: Game, buttons: u32, stick_x: u32, stick_y: u32, vertices_address: u32, mut vertices: [Vertex], mut list: [u32]) {
+    g.step(buttons, stick_x.to_i32() - 128, stick_y.to_i32() - 128)
+    g.voice.cue(g.sfx)
+    g.screen = FRAME_BYTES - g.screen
+    let count: u32 = g.draw(mut vertices)
+    write_display_list(mut list, g.screen, vertices_address, count)
 }
+
+/// Fills the next block of sound.
+@export("hemo_audio")
+pub fn audio(mut g: Game, mut samples: [i16]) { g.voice.fill(mut samples) }
 
 /// `blood build` needs an entry point; the PSP never runs it.
 pub fn main() -> u8 { 0 }

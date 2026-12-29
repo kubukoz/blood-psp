@@ -1,0 +1,65 @@
+/// The display list: the 32-bit commands that the PSP's graphics engine (GE) runs, with the command in
+/// the top byte and its argument in the other three.
+namespace hemo
+
+const BUFFER_WIDTH: u32 = 512
+/// Video memory holds two 32-bit frames: one is shown while the other is drawn.
+pub const FRAME_BYTES: u32 = 512 * 272 * 4
+/// Where video memory starts, for the GE.
+const VRAM: u32 = 0x04000000
+const LAST_PIXEL: u32 = (271 << 10) | 479
+
+/// Everything that 2D drawing depends on. It is sent every frame, so nothing left behind matters.
+const SETUP: [u32; 27] = [
+    0x13000000 // address offset: none
+    0x15000000 // drawing region: from (0, 0)
+    0x16000000 | LAST_PIXEL
+    0xd4000000 // scissor: from (0, 0)
+    0xd5000000 | LAST_PIXEL
+    0xd2000003 // pixel format: 8888
+    0xd6000000 // depth range: everything
+    0xd700ffff
+    0xd3000000 // clear mode: off
+    0x17000000 // lighting: off
+    0x1c000000 // depth clamping: off
+    0x1d000000 // culling: off
+    0x1e000000 // textures: off
+    0x1f000000 // fog: off
+    0x20000000 // dithering: off
+    0x22000000 // alpha test: off
+    0x23000000 // depth test: off
+    0x24000000 // stencil test: off
+    0x25000000 // antialiasing: off
+    0x27000000 // color test: off
+    0x28000000 // logic operation: off
+    0x21000001 // blending: on
+    0xdf000032 // blending: source alpha, one minus source alpha, add
+    0x50000001 // smooth shading
+    0xe7000001 // depth writes: off
+    0xe8000000 // write all color bits
+    0xe9000000 // write all alpha bits
+]
+
+/// Lists the commands that draw `count` vertices at the PSP address `vertices` into the frame at `screen`,
+/// an offset into video memory.
+pub fn write_display_list(mut out: [u32], screen: u32, vertices: u32, count: u32) {
+    let n: u64 = 0
+    for command in SETUP {
+        out[n] = command
+        n += 1
+    }
+    let rest: [u32; 8] = [
+        0x9c000000 | (screen & 0xffffff) // frame buffer, low bits
+        0x9d000000 | (VRAM >> 8) | BUFFER_WIDTH // frame buffer, high bits and width
+        0x12000000 | (1 << 23) | (2 << 7) | (7 << 2) // vertices: screen space, 16-bit, 8888 color
+        0x10000000 | ((vertices >> 8) & 0x0f0000) // vertex address, high bits
+        0x01000000 | (vertices & 0xffffff) // vertex address, low bits
+        0x04000000 | (6 << 16) | count // draw sprites
+        0x0f000000 // finish
+        0x0c000000 // end
+    ]
+    for command in rest {
+        out[n] = command
+        n += 1
+    }
+}
