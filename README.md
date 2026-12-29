@@ -10,7 +10,7 @@ nix develop            # blood, psp-gcc, wasm2c and ppsspp; then `make`, `blood 
 
 Controls: D-pad or stick to move, X to shoot, START to begin or pause.
 
-To play on a PSP with custom firmware, copy `result/PSP` to the root of its memory stick.
+To play on a PSP with custom firmware, download the zip from the [latest release](https://github.com/kubukoz/blood-psp/releases/latest) and unpack it to the root of the memory stick, or build it and copy `result/PSP` there. The game appears under Game → Memory Stick.
 
 ### Over USB, without copying
 
