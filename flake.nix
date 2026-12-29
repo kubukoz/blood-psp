@@ -13,6 +13,7 @@
       };
       pspdev = pkgs.callPackage ./nix/pspdev.nix { };
       ppsspp = pkgs.callPackage ./nix/ppsspp.nix { };
+      psplink = pkgs.callPackage ./nix/psplink.nix { inherit pspdev; };
       hemo = pkgs.callPackage ./nix/hemo.nix { inherit pspdev; };
       # Keeps the emulator's settings in ./build instead of the home directory.
       play = pkgs.writeShellScriptBin "play" ''
@@ -23,12 +24,13 @@
       '';
     in
     {
-      packages.${system} = { default = hemo; inherit hemo pspdev ppsspp play; inherit (pkgs) blood; };
+      packages.${system} = { default = hemo; inherit hemo pspdev ppsspp play psplink; inherit (pkgs) blood; };
 
       apps.${system}.default = { type = "app"; program = "${play}/bin/play"; };
 
       devShells.${system}.default = pkgs.mkShellNoCC {
-        packages = [ pkgs.blood pkgs.wabt pspdev ppsspp ];
+        # `psplink` comes before `pspdev`, which has older copies of its host tools.
+        packages = [ psplink pkgs.blood pkgs.wabt pspdev ppsspp ];
         PSPDEV = pspdev;
       };
     };

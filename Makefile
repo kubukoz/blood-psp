@@ -15,7 +15,7 @@ LIBS := -L$(PSPSDK)/lib -lpspdebug -lpspdisplay -lpspge -lpspctrl -lpspaudio -lm
 OBJS := $(addprefix $(BUILD)/,main.o hemo_wasm.o wasm-rt-impl.o wasm-rt-mem-impl.o)
 
 .DELETE_ON_ERROR:
-.PHONY: all clean
+.PHONY: all clean psp psp-bridge
 all: $(BUILD)/EBOOT.PBP
 
 $(GEN)/hemo.wasm: package.blood $(wildcard game/*.blood)
@@ -43,6 +43,16 @@ $(BUILD)/hemo.prx: $(BUILD)/hemo.elf
 $(BUILD)/EBOOT.PBP: $(BUILD)/hemo.prx
 	mksfoex -d MEMSIZE=1 Hemo $(BUILD)/PARAM.SFO
 	pack-pbp $@ $(BUILD)/PARAM.SFO NULL NULL NULL NULL NULL $< NULL
+
+# On a real PSP running PSPLINK: keep `make psp-bridge` running, then `make psp` loads the latest build.
+PSPSH := pspsh -h $(BUILD)/.pspsh.hist -t 10000
+psp-bridge:
+	mkdir -p $(BUILD)
+	usbhostfs_pc $(BUILD)
+psp: $(BUILD)/hemo.prx
+	$(PSPSH) -e reset
+	sleep 4
+	$(PSPSH) -e "ldstart host0:/hemo.prx"
 
 clean:
 	rm -rf $(BUILD)

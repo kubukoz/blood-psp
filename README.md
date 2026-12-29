@@ -12,6 +12,18 @@ Controls: D-pad or stick to move, X to shoot, START to begin or pause.
 
 To play on a PSP with custom firmware, copy `result/PSP` to the root of its memory stick.
 
+### Over USB, without copying
+
+Copy `share/psplink` from `nix build .#psplink` to `PSP/GAME` and launch it on the PSP. Then, in `nix develop`:
+
+```sh
+make psp-bridge        # leave this running
+make psp               # build and start the game on the PSP
+pspsh -e "scrshot host0:/screen.bmp"   # saves to build/
+```
+
+`make psp` resets PSPLINK first. A PSP once froze when reset while connected to Wi-Fi, so quit anything that's online before running it. If it freezes, hold the power switch for about 10 seconds.
+
 ## How it works
 
 Blood can't target the PSP's MIPS CPU, so: Blood → `wasm32` → C (`wasm2c`) → `psp-gcc` → `EBOOT.PBP`.
