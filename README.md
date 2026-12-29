@@ -30,3 +30,7 @@ Blood can't target the PSP's MIPS CPU, so: Blood → `wasm32` → C (`wasm2c`) �
 
 - `game/`: the whole game in Blood: rules, rendering, sound synthesis, and the GPU's command list.
 - `psp/main.c`: only what needs the PSP's own API. It reads the controller, starts the GPU on what Blood wrote, plays the samples Blood made, and handles HOME and crashes.
+
+## Licence
+
+Copyright 2026 Jakub Kozłowski. Licensed under the [Apache License 2.0](LICENSE).
